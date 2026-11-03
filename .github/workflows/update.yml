@@ -8,15 +8,20 @@ on:
 jobs:
   run_go:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
+
+      - name: Install semver
+        run: npm install --global semver@7.8.6
 
       - name: Update
         id: update
@@ -27,15 +32,15 @@ jobs:
           git add .
           git commit -m "Update CA list" || exit 0
           CURRENT_TAG=$(git tag --sort=version:refname | tail -n 1)
-          NEW_TAG=v$(go run github.com/xchacha20-poly1305/gvgo/cmd/bumpversion@v0.6.0-beta.1 $CURRENT_TAG 0 0 1)
-          echo "new_tag=$NEW_TAG" >> $GITHUB_OUTPUT
+          NEW_TAG="v$(semver --increment patch "$CURRENT_TAG")"
+          echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
           git switch -c master || true # If not in other branch
-          git tag $NEW_TAG
-          git push origin master $NEW_TAG
+          git tag "$NEW_TAG"
+          git push origin master "$NEW_TAG"
 
       - name: Upload Release
-        uses: softprops/action-gh-release@v2
         if: steps.update.outputs.new_tag != ''
-        with:
-          tag_name: ${{ steps.update.outputs.new_tag }}
-          files: ./mozilla_included.pem
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.update.outputs.new_tag }}
+        run: gh release create "$RELEASE_TAG" ./mozilla_included.pem --verify-tag --title "$RELEASE_TAG" --notes ""
